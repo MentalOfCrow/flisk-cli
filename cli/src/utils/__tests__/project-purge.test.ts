@@ -239,4 +239,31 @@ describe("removeProjectArtifacts", () => {
       { kind: "volumes", name: "v1", reason: "Error: volume is in use - [abc]" },
     ]);
   });
+
+  it("sends one docker call per kind of object, not one per object", () => {
+    const { docker, calls } = fakeDocker({});
+    const result = removeProjectArtifacts(
+      {
+        containers: ["c1", "c2", "c3"],
+        volumes: ["v1", "v2"],
+        networks: ["n1"],
+        images: ["shop-l1:latest", "shop-l2:latest"],
+      },
+      docker,
+    );
+
+    expect(calls).toEqual([
+      ["rm", "-f", "c1", "c2", "c3"],
+      ["volume", "rm", "v1", "v2"],
+      ["network", "rm", "n1"],
+      ["image", "rm", "shop-l1:latest", "shop-l2:latest"],
+    ]);
+    expect(result.removed).toEqual({
+      containers: ["c1", "c2", "c3"],
+      volumes: ["v1", "v2"],
+      networks: ["n1"],
+      images: ["shop-l1:latest", "shop-l2:latest"],
+    });
+    expect(result.kept).toEqual([]);
+  });
 });

@@ -4,12 +4,10 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { isDatabaseCapabilityEnabled, isGatewayEnabled } from "./capabilities.js";
-import { toComposeProjectName } from "./compose-project-name.js";
 import { projectEnvLookup } from "./extra-port-publish.js";
-import { runCachedHostCommand, SHARED_DOCKER_PS, } from "./host-command-cache.js";
+import { COMPOSE_WORKING_DIR_LABEL, runCachedHostCommand, SHARED_DOCKER_PS, } from "./host-command-cache.js";
 import { createHostPortPlan, GATEWAY_DISABLED_REASON, isHostPortAvailable, PREFERRED_HOST_PORTS, withoutGatewayPorts, } from "./host-port-plan.js";
 import { dockerPublishedPorts } from "./port-owner.js";
-import { readProjectNameWithFallback } from "./project-reader.js";
 import { discoverResourcesFromRoot } from "./services.js";
 import { extraPortsOf } from "./status-ports.js";
 import { findTiltPortOwner, isForeignTilt } from "./tilt-port-owner.js";
@@ -22,24 +20,15 @@ export function readSharedDockerPs(cache) {
     // Resolve the binary first: a bare `docker` would be searched along the caller's PATH.
     return runCachedHostCommand(cache, shellCommand, options, () => execFileSync(findOnPath("docker") ?? "docker", [...args], options));
 }
-/** Convert `name<TAB>image<TAB>ports` lines to the `name|ports` lines isDockerPortOwnedByProject reads. */
+/** Convert `name<TAB>image<TAB>ports` lines to the `name|ports` lines, retaining the working directory when present. */
 export function toNamePortsLines(tabbed) {
     return tabbed
-        .split("\n")
+        .split(/\r?\n/)
         .map((line) => {
-        const [name = "", , ports = ""] = line.split("\t");
-        return `${name}|${ports}`;
+        const [name = "", , ports = "", workingDir] = line.split("\t");
+        return workingDir ? `${name}|${ports}|${workingDir}` : `${name}|${ports}`;
     })
         .join("\n");
-}
-export function isDockerPortOwnedByProject(dockerPs, projectPrefix, port) {
-    return dockerPs.split("\n").some((line) => {
-        const [name = "", ports = ""] = line.split("|");
-        const containerName = name.toLowerCase();
-        const prefix = projectPrefix.toLowerCase();
-        return ((containerName.startsWith(`${prefix}_`) || containerName.startsWith(`${prefix}-`)) &&
-            ports.includes(`:${port}->`));
-    });
 }
 export function readSavedHostPortPlan(projectRoot) {
     const path = join(projectRoot, CONFIG_PATH);
@@ -85,7 +74,6 @@ export function exportHostPortPlan(plan) {
     process.env.FLISK_HTTPS_PORT = String(plan.ingressHttps);
     process.env.FLISK_POSTGRES_PORT = String(plan.postgres);
 }
-const COMPOSE_WORKING_DIR_LABEL = "com.docker.compose.project.working_dir";
 /**
  * True when a container whose Compose working directory is inside this project publishes the port. A container-name prefix is not
  * enough: flisk_shop_ also matches the containers of a different project called flisk-shop-extra. Compose records the directory each
@@ -99,7 +87,7 @@ export function isPortHeldByProjectContainers(dockerPs, projectRoot, port) {
     catch {
         // The project root is already known to exist; keep the unresolved path.
     }
-    return dockerPs.split("\n").some((line) => {
+    return dockerPs.split(/\r?\n/).some((line) => {
         const [, ports = "", workingDir = ""] = line.split("|");
         if (!workingDir || !ports.includes(`:${port}->`))
             return false;
@@ -203,7 +191,6 @@ async function planHostPorts(projectRoot, options) {
     // the current landscape in that mode; explicit overrides are still planned.
     if (options.inspectDocker === false && saved && !hasOverride)
         return saved;
-    const prefix = toComposeProjectName(readProjectNameWithFallback(projectRoot)).toLowerCase();
     let dockerPs = "";
     let dockerPsTabbed = "";
     if (options.inspectDocker !== false) {
@@ -215,7 +202,7 @@ async function planHostPorts(projectRoot, options) {
             // If Docker is down, reuse only when host binds are still available.
         }
     }
-    const ownedByProject = (port) => isDockerPortOwnedByProject(dockerPs, prefix, port);
+    const ownedByProject = (port) => isPortHeldByProjectContainers(dockerPs, projectRoot, port);
     const isPortFree = options.isPortFree ?? isHostPortAvailable;
     // A bring-your-own service's `extraPorts` claim their host ports for its own container (a proxy on 80 and 443), so Traefik
     // must not take them, even while that container holds them and they read as this project's own.

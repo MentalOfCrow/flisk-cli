@@ -54,7 +54,9 @@ export declare function listProjectArtifacts(name: string, identity: ProjectIden
 export declare function listActiveContainerNames(docker?: DockerRun): Set<string>;
 /**
  * Removes what {@link listProjectArtifacts} found: containers first (they hold the volumes and networks), then
- * volumes, networks and images. Images are untagged without `--force`, so an image another container runs stays.
+ * volumes, networks and images. Each kind goes in one `docker` call. When Docker refuses any object in that call, the
+ * rest of the kind is retried one object at a time, so each refusal is still reported in `kept` with its own reason.
+ * Images are untagged without `--force`, so an image another container runs stays.
  * Pass `forceContainers: false` to omit `-f` on `docker rm` so Docker refuses to kill a newly started container.
  */
 export declare function removeProjectArtifacts(artifacts: ProjectArtifacts, docker?: DockerRun, options?: {

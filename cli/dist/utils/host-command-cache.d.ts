@@ -20,9 +20,10 @@ export declare function cacheExecAsync(exec: ExecAsync, cache: AsyncCommandCache
  * The one `docker ps` that the port plan and the ingress check share. The cache key includes the
  * timeout, so both callers must use this exact command and timeout to hit the same entry.
  */
+export declare const COMPOSE_WORKING_DIR_LABEL = "com.docker.compose.project.working_dir";
 export declare const SHARED_DOCKER_PS: {
-    readonly args: readonly ["ps", "--format", "{{.Names}}\\t{{.Image}}\\t{{.Ports}}"];
-    readonly shellCommand: "docker ps --format '{{.Names}}\\t{{.Image}}\\t{{.Ports}}'";
+    readonly args: readonly ["ps", "--format", "{{.Names}}\\t{{.Image}}\\t{{.Ports}}\\t{{.Label \"com.docker.compose.project.working_dir\"}}"];
+    readonly shellCommand: "docker ps --format '{{.Names}}\\t{{.Image}}\\t{{.Ports}}\\t{{.Label \"com.docker.compose.project.working_dir\"}}'";
     readonly timeoutMs: 10000;
 };
 /**

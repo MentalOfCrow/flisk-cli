@@ -288,8 +288,8 @@ export function checkIngressPorts(
     dockerPs = runHostCommand(
       exec,
       "docker",
-      ["ps", "--format", "{{.Names}}\\t{{.Image}}\\t{{.Ports}}"],
-      "docker ps --format '{{.Names}}\\t{{.Image}}\\t{{.Ports}}'",
+      [...SHARED_DOCKER_PS.args],
+      SHARED_DOCKER_PS.shellCommand,
       {
         stdio: "pipe",
         encoding: "utf-8",
@@ -567,8 +567,8 @@ export async function checkHostPorts(
     dockerPs = runHostCommand(
       exec,
       "docker",
-      ["ps", "--format", "{{.Names}}\\t{{.Image}}\\t{{.Ports}}"],
-      "docker ps --format '{{.Names}}\\t{{.Image}}\\t{{.Ports}}'",
+      [...SHARED_DOCKER_PS.args],
+      SHARED_DOCKER_PS.shellCommand,
       {
         stdio: "pipe",
         encoding: "utf-8",

@@ -552,7 +552,13 @@ jobs:
             lines.splice(start + 1, 0, "", "## " + version + " (" + date + ")");
             fs.writeFileSync("docs/CHANGELOG.md", lines.join("\n"));
           ' "$VERSION" "$(date -u +%F)"
+          # Every plugin manifest carries package.json's version, so a bump that leaves them behind fails the
+          # "plugin files are out of date" checks on its own PR (1.4.84 and 1.4.85 were fixed by hand). Regenerate
+          # them, then fail here, before anything is pushed, if the generator still disagrees with the tree.
+          node scripts/agent-plugin.mjs
+          node scripts/agent-plugin.mjs --check
           git add package.json cli/package.json bun.lock
+          git add -u -- plugins gemini-extension.json .claude-plugin .agents
           if [ -f docs/CHANGELOG.md ]; then git add docs/CHANGELOG.md; fi
           git commit -m "Release ${VERSION} (automatic version bump)"
           # main requires checks that a direct push from github.token never reports, so the bump goes

@@ -1,7 +1,16 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -218,17 +227,110 @@ describe("runDemoBootstrap", () => {
     expect(mocks.cloneProjectTemplate).not.toHaveBeenCalled();
   });
 
-  it.each([null, "--no-docker was passed"])(
-    "refuses a --project that is a file (native reason: %s) (#514)",
-    async (reason) => {
+  it.each(
+    [
+      { template: "demo", reason: null, absolute: false },
+      { template: "demo", reason: "--no-docker was passed", absolute: false },
+      { template: "demo", reason: null, absolute: true },
+      { template: "demo", reason: "--no-docker was passed", absolute: true },
+      { template: "restaurant", reason: null, absolute: false },
+      { template: "restaurant", reason: null, absolute: true },
+    ].flatMap((entry) => (["dir", "project"] as const).map((flag) => ({ ...entry, flag }))),
+  )(
+    "refuses a file for $template via --$flag (native reason: $reason, absolute: $absolute) (#514)",
+    async ({ template, reason, absolute, flag }) => {
       mocks.nativeDemoReason.mockResolvedValue(reason);
       writeFileSync(join(workdir, "afile"), "hi");
       const code = await runDemoBootstrap(
         input({
-          rootOptions: { keep: false, help: false, yes: false, template: "demo", project: "afile" },
+          rootOptions: {
+            keep: false,
+            help: false,
+            yes: false,
+            template,
+            [flag]: absolute ? join(workdir, "afile") : "afile",
+          },
         }),
       );
       expect(code).toBe(1);
+      expect(console.error).toHaveBeenCalledWith(expect.stringContaining("not a folder"));
+      expect(mocks.nativeDemoReason).not.toHaveBeenCalled();
+      expect(mocks.ensureGlobalInstall).not.toHaveBeenCalled();
+      expect(mocks.runNativeDemo).not.toHaveBeenCalled();
+      expect(mocks.cloneProjectTemplate).not.toHaveBeenCalled();
+    },
+  );
+
+  it.skipIf(process.platform === "win32")("refuses a named pipe before demo setup", async () => {
+    const pipe = join(workdir, "apipe");
+    execFileSync("mkfifo", [pipe]);
+    const code = await runDemoBootstrap(
+      input({
+        rootOptions: { keep: false, help: false, yes: false, template: "demo", dir: pipe },
+      }),
+    );
+    expect(code).toBe(1);
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining("not a folder"));
+    expect(mocks.nativeDemoReason).not.toHaveBeenCalled();
+    expect(mocks.ensureGlobalInstall).not.toHaveBeenCalled();
+    expect(mocks.runNativeDemo).not.toHaveBeenCalled();
+    expect(mocks.cloneProjectTemplate).not.toHaveBeenCalled();
+  });
+
+  it("refuses a dangling directory link before demo setup", async () => {
+    const missingTarget = join(workdir, "missing-target");
+    const link = join(workdir, "dangling-target");
+    symlinkSync(missingTarget, link, process.platform === "win32" ? "junction" : "dir");
+
+    const code = await runDemoBootstrap(
+      input({
+        rootOptions: { keep: false, help: false, yes: false, template: "demo", dir: link },
+      }),
+    );
+
+    expect(code).toBe(1);
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining("not a folder"));
+    expect(mocks.nativeDemoReason).not.toHaveBeenCalled();
+    expect(mocks.ensureGlobalInstall).not.toHaveBeenCalled();
+    expect(mocks.runNativeDemo).not.toHaveBeenCalled();
+    expect(mocks.cloneProjectTemplate).not.toHaveBeenCalled();
+  });
+
+  it("keeps a directory link as a valid demo destination", async () => {
+    const target = join(workdir, "real-directory");
+    const link = join(workdir, "directory-link");
+    mkdirSync(target);
+    symlinkSync(target, link, process.platform === "win32" ? "junction" : "dir");
+    mocks.nativeDemoReason.mockResolvedValue("--no-docker was passed");
+    mocks.runNativeDemo.mockResolvedValue(3);
+
+    const code = await runDemoBootstrap(
+      input({
+        rootOptions: { keep: false, help: false, yes: false, template: "demo", dir: link },
+      }),
+    );
+
+    expect(code).toBe(3);
+    expect(mocks.runNativeDemo).toHaveBeenCalledWith(
+      expect.objectContaining({ destination: link, reason: "--no-docker was passed" }),
+    );
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it.each(["dir", "project"] as const)(
+    "prints help before validating a file passed to --%s",
+    async (flag) => {
+      writeFileSync(join(workdir, "afile"), "hi");
+      const code = await runDemoBootstrap(
+        input({
+          rootOptions: { keep: false, help: true, yes: false, template: "demo", [flag]: "afile" },
+        }),
+      );
+      expect(code).toBe(0);
+      expect(showDemoHelp).toHaveBeenCalledOnce();
+      expect(console.error).not.toHaveBeenCalled();
+      expect(mocks.nativeDemoReason).not.toHaveBeenCalled();
+      expect(mocks.ensureGlobalInstall).not.toHaveBeenCalled();
       expect(mocks.runNativeDemo).not.toHaveBeenCalled();
       expect(mocks.cloneProjectTemplate).not.toHaveBeenCalled();
     },

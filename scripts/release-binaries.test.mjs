@@ -630,6 +630,18 @@ function jobBlock(workflow, job) {
   return next === -1 ? rest : rest.slice(0, next + 1);
 }
 
+test("the version bump regenerates the plugin manifests and stages them before it commits", () => {
+  const release = readFileSync(join(ROOT_DIR, ".github/workflows/release-binaries.yml"), "utf8");
+  const bump = release.slice(release.indexOf("name: Commit the version bump"));
+  const regenerate = bump.indexOf("node scripts/agent-plugin.mjs\n");
+  const check = bump.indexOf("node scripts/agent-plugin.mjs --check");
+  const stage = bump.indexOf("git add -u -- plugins gemini-extension.json");
+  const commit = bump.indexOf('git commit -m "Release ${VERSION} (automatic version bump)"');
+  assert.ok(regenerate !== -1, "the bump must run the plugin generator, or its PR fails the plugin-files check");
+  assert.ok(regenerate < check && check < stage && stage < commit, "regenerate, then check, then stage, then commit");
+  assert.ok(bump.indexOf("git push") > commit, "nothing is pushed before the check has passed");
+});
+
 test("the MCP Registry publish is its own workflow, started when the release run completes, not on the release's path", () => {
   const release = readFileSync(join(ROOT_DIR, ".github/workflows/release-binaries.yml"), "utf8");
   const publish = jobBlock(release, "publish");

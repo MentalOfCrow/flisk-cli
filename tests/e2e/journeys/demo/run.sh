@@ -4,6 +4,7 @@
 # The one-command demo on a clean machine. The demo is the first thing a new user runs, so this suite is P1: it must pass on every
 # pull request that can change what the command does, and a red run blocks the merge.
 #
+#   V1  Files and named pipes passed as --dir or --project are refused before setup, while --help still works.
 #   D1  `flisk demo` starts the whole stack and exits 0.
 #   D2  After `flisk down` (which keeps Docker volumes), a second `flisk demo` in a new folder gets a new random DB_PASSWORD. It must
 #       start too, and the migrator must not fail with Prisma P1000 (authentication failed against the old Postgres data).
@@ -28,6 +29,43 @@ DIR_TWO="$SUITE_ROOT/demo-two"
 DEMO_TIMEOUT="${E2E_DEMO_TIMEOUT:-1800}"
 DIR_NATIVE="$SUITE_ROOT/demo-native"
 NO_DOCKER_BIN="$SUITE_ROOT/no-docker-bin"
+
+V1() { # invalid destinations must not reach Docker, native setup or template cloning
+  log "V1 non-folder project paths and help"
+  local validation="$SUITE_ROOT/project-validation" flag kind form mode target name status
+  local args=()
+  mkdir -p "$validation"
+  rm -f "$validation/file target" "$validation/fifo target"
+  printf 'keep this file' > "$validation/file target"
+  mkfifo "$validation/fifo target"
+  for flag in dir project; do
+    for kind in file fifo; do
+      for form in relative absolute; do
+        target="$kind target"
+        [[ "$form" == absolute ]] && target="$validation/$target"
+        for mode in docker native template; do
+          name="guard-$flag-$kind-$form-$mode"
+          args=(demo "--$flag" "$target")
+          [[ "$mode" == native ]] && args+=(--no-docker)
+          [[ "$mode" == template ]] && args=(--template restaurant "--$flag" "$target")
+          set +e
+          (cd "$validation" && timeout 30 flisk "${args[@]}") > "$OUT/$name.out" 2>&1
+          status=$?
+          set -e
+          cat "$OUT/$name.out"
+          [[ "$status" -eq 1 ]] || die "$name: expected exit 1, got $status"
+          grep -aq 'not a folder' "$OUT/$name.out" || die "$name: missing folder diagnostic"
+          if grep -aq 'ENOTDIR' "$OUT/$name.out"; then die "$name: raw filesystem error"; fi
+        done
+      done
+    done
+    (cd "$validation" && timeout 30 flisk demo "--$flag" 'file target' --help) > "$OUT/guard-help-$flag.out" 2>&1 \
+      || die "help must succeed before project validation"
+    grep -aq -- '--dir' "$OUT/guard-help-$flag.out" || die "demo help was not printed"
+  done
+  [[ "$(cat "$validation/file target")" == 'keep this file' ]] || die "validation changed the file"
+  [[ -p "$validation/fifo target" ]] || die "validation changed the pipe"
+}
 
 run_demo() { # <project dir> <log name>: the demo prints its progress frames to stdout; exit 0 means the stack is ready
   local dir="$1" name="$2"

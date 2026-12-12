@@ -5,6 +5,9 @@ Notable changes to the `flisk` CLI. Versions match [npm](https://www.npmjs.com/p
 ## Unreleased
 
 - `flisk up` now falls back to its 15-minute readiness timeout when `FLISK_UP_READY_TIMEOUT_MS` is not a positive number of milliseconds. A value such as `15m` used to make the wait never end, and an empty value or `0` timed out on the first poll (#810).
+
+## 1.4.85 (2026-12-12)
+
 - `flisk distribute kit` warns about unreadable MCP source files, including dangling symlinks, and still lists tools from readable files (#823).
 
 - Generated `--type mcp` servers refuse `/mcp` with 403 when the request's Host or Origin is not a local name (`localhost`, `127.0.0.1`, `[::1]`, `*.localhost`, or the service's own name), so a DNS-rebinding page cannot call its tools (#825). The server still binds `0.0.0.0` for Traefik, so a LAN client that sends a local Host is not refused.

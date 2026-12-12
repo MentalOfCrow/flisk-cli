@@ -44,7 +44,8 @@ flisk project example --path "$project_dir"
 cd "$project_dir"
 flisk project --yes
 # The default example uses PostgreSQL and NATS; keep optional Infisical resources off.
-sed -i 's/^INFISICAL_ENABLED=.*/INFISICAL_ENABLED=false/' .env
+# BSD sed (macOS) needs an explicit -i suffix, so write through a temp file instead
+sed 's/^INFISICAL_ENABLED=.*/INFISICAL_ENABLED=false/' .env > .env.tmp && mv .env.tmp .env
 doctor_output="$(flisk doctor --strict 2>&1)"
 printf '%s\n' "$doctor_output"
 ingress_port="$(printf '%s\n' "$doctor_output" | sed -nE 's/.*HTTP ([0-9]+),.*/\1/p' | head -1)"

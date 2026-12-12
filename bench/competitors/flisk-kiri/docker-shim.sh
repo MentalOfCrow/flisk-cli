@@ -5,7 +5,7 @@
 # run on both; every other command goes to Kiri. Needs SHIM_REAL_DOCKER and SHIM_KIRI_HOST.
 real="${SHIM_REAL_DOCKER:?}"
 kiri="${SHIM_KIRI_HOST:?}"
-host() { env -u DOCKER_HOST -u DOCKER_CONTEXT DOCKER_BUILDKIT=1 "$real" "$@"; }
+host() { ( unset DOCKER_HOST DOCKER_CONTEXT; DOCKER_BUILDKIT=1 exec "$real" "$@" ); }
 on_kiri() { DOCKER_HOST="$kiri" "$real" "$@"; }
 # one sync at a time (Tilt builds in parallel and Kiri's loader fails on concurrent loads); only images the stack
 # itself builds or pulls (flisk / golden / bench names), not the runner's own images
@@ -81,18 +81,18 @@ case "${1:-}" in
       sync || exit 1
       exit 0
     fi
-    exec env DOCKER_HOST="$kiri" "$real" "$@"
+    DOCKER_HOST="$kiri" exec "$real" "$@"
     ;;
   tag)
     # Tilt looks the tilt-* tag up on Kiri: make sure the source image is there before tagging it on both
     host "$@" >/dev/null 2>&1 || true
     sync >&2 || true
-    exec env DOCKER_HOST="$kiri" "$real" "$@"
+    DOCKER_HOST="$kiri" exec "$real" "$@"
     ;;
   pull)
     # base images the builds start from must exist on both engines
     host "$@" >/dev/null 2>&1 || true
-    exec env DOCKER_HOST="$kiri" "$real" "$@"
+    DOCKER_HOST="$kiri" exec "$real" "$@"
     ;;
-  *) exec env DOCKER_HOST="$kiri" "$real" "$@" ;;
+  *) DOCKER_HOST="$kiri" exec "$real" "$@" ;;
 esac

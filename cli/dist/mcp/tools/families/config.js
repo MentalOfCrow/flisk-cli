@@ -80,6 +80,8 @@ export const configRegenerateArgs = argSpec(["config", "regenerate"], [
     }),
     "--json",
 ]);
+/** A real `config regenerate` rewrites and re-renders every generated file: allow 5 minutes, like `project_init`. */
+export const CONFIG_REGENERATE_TIMEOUT_MS = 300_000;
 /**
  * `flisk config regenerate`, a dry run unless `dryRun` is explicitly false: a real run rewrites the generated master files
  * from .flisk/project.json and discards any hand edits in them.

@@ -178,8 +178,9 @@ describe("tool list", () => {
       { args: ["stack", "shop", "--resources=api", "--json"], cwd: undefined },
       { args: ["project", "--yes", "--json"], cwd: fixture.projectDir, timeoutMs: 300_000 },
       { args: ["project", "agent-stack", "--yes", "--json"], cwd: undefined, timeoutMs: 300_000 },
-      { args: ["config", "regenerate", "--dry-run", "--json"], cwd: undefined },
-      { args: ["config", "regenerate", "--json"], cwd: undefined },
+      // A real regenerate re-renders every generated file: longer than the 2 minute default (#889).
+      { args: ["config", "regenerate", "--dry-run", "--json"], cwd: undefined, timeoutMs: 300_000 },
+      { args: ["config", "regenerate", "--json"], cwd: undefined, timeoutMs: 300_000 },
     ]);
     expect(tools.find((t) => t.name === "resource_create")?.inputSchema).toMatchObject({
       required: ["name"],
@@ -197,6 +198,26 @@ describe("tool list", () => {
     expect(JSON.stringify(tools.find((t) => t.name === "project_init")?.inputSchema)).not.toContain(
       "force",
     );
+  });
+
+  it("gives down a longer timeout than the 2 minute default, since a large teardown takes minutes (#889)", async () => {
+    const { seen, tools } = recordingTools('{"schemaVersion":1,"data":{},"errors":[]}');
+    await tools.find((t) => t.name === "down")?.handler({});
+    expect(seen).toEqual([{ args: ["down", "--json"], cwd: undefined, timeoutMs: 600_000 }]);
+  });
+
+  it("reports a run that timed out as an error, even when it printed a success envelope", async () => {
+    const { tools } = recordingTools('{"schemaVersion":1,"data":{},"errors":[]}', {
+      exitCode: null,
+      stderr: "flisk down timed out after 600s and was stopped",
+      timedOut: true,
+    });
+    await expect(tools.find((t) => t.name === "down")?.handler({})).resolves.toEqual({
+      data: {
+        errors: [{ code: "TIMEOUT", message: "flisk down timed out after 600s and was stopped" }],
+      },
+      isError: true,
+    });
   });
 
   it("offers resource_create every type the CLI scaffolds, inference included and sdk left out", async () => {

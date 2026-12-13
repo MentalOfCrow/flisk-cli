@@ -13,6 +13,8 @@ export declare const configExplainArgs: import("../../spec-args.js").ArgSpec;
 export declare function buildConfigExplainArgs(args: Record<string, unknown>): string[];
 /** The `config_regenerate` tool's arguments, bound to the `flisk config regenerate` spec. */
 export declare const configRegenerateArgs: import("../../spec-args.js").ArgSpec;
+/** A real `config regenerate` rewrites and re-renders every generated file: allow 5 minutes, like `project_init`. */
+export declare const CONFIG_REGENERATE_TIMEOUT_MS = 300000;
 /**
  * `flisk config regenerate`, a dry run unless `dryRun` is explicitly false: a real run rewrites the generated master files
  * from .flisk/project.json and discards any hand edits in them.

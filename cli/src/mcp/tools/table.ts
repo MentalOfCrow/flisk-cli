@@ -5,12 +5,13 @@ import {
   buildConfigExplainArgs,
   buildConfigRegenerateArgs,
   buildConfigVerifyArgs,
+  CONFIG_REGENERATE_TIMEOUT_MS,
   configExplainArgs,
   configRegenerateArgs,
   configVerifyArgs,
   summarizeConfigVerify,
 } from "./families/config.js";
-import { buildDownArgs, downArgs } from "./families/down.js";
+import { buildDownArgs, DOWN_TIMEOUT_MS, downArgs } from "./families/down.js";
 import { buildLogsArgs, logsArgs } from "./families/logs.js";
 import {
   buildProjectEjectArgs,
@@ -153,7 +154,7 @@ export const TOOL_TABLE: readonly FliskToolSpec[] = [
       "Stop the running stack, optionally selecting its project with projectPath. It stops the running services and does not edit the project's files. Use `status` first to see whether a stack is running, set dryRun to preview, and start it again with `up`.",
     inputSchema: downArgs.inputSchema({ projectPath: true }),
     annotations: { ...WRITES_LOCALLY, destructiveHint: true, idempotentHint: true },
-    run: viaCli(buildDownArgs),
+    run: viaCli(buildDownArgs, { timeoutMs: DOWN_TIMEOUT_MS }),
   },
   {
     name: "status",
@@ -295,7 +296,7 @@ export const TOOL_TABLE: readonly FliskToolSpec[] = [
       destructiveHint: true,
       idempotentHint: true,
     },
-    run: viaCli(buildConfigRegenerateArgs),
+    run: viaCli(buildConfigRegenerateArgs, { timeoutMs: CONFIG_REGENERATE_TIMEOUT_MS }),
   },
   {
     name: "resource_create",

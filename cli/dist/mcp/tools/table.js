@@ -1,5 +1,5 @@
-import { buildConfigExplainArgs, buildConfigRegenerateArgs, buildConfigVerifyArgs, configExplainArgs, configRegenerateArgs, configVerifyArgs, summarizeConfigVerify, } from "./families/config.js";
-import { buildDownArgs, downArgs } from "./families/down.js";
+import { buildConfigExplainArgs, buildConfigRegenerateArgs, buildConfigVerifyArgs, CONFIG_REGENERATE_TIMEOUT_MS, configExplainArgs, configRegenerateArgs, configVerifyArgs, summarizeConfigVerify, } from "./families/config.js";
+import { buildDownArgs, DOWN_TIMEOUT_MS, downArgs } from "./families/down.js";
 import { buildLogsArgs, logsArgs } from "./families/logs.js";
 import { buildProjectEjectArgs, buildProjectImportArgs, buildProjectInfoArgs, buildProjectInitArgs, IMPORT_TIMEOUT_MS, PROJECT_INIT_TIMEOUT_MS, projectEjectArgs, projectImportArgs, projectInfoArgs, projectInitArgs, projectTemplatesRun, } from "./families/project.js";
 import { agentListArgs, agentSessionsArgs, buildAgentListArgs, buildAgentSessionsArgs, buildResourceCreateArgs, buildResourceListArgs, buildResourceRunArgs, buildToolAddArgs, resourceCreateArgs, resourceListArgs, resourceRestartArgs, resourceRestartRun, resourceRunArgs, toolAddArgs, } from "./families/resource.js";
@@ -75,7 +75,7 @@ export const TOOL_TABLE = [
         description: "Stop the running stack, optionally selecting its project with projectPath. It stops the running services and does not edit the project's files. Use `status` first to see whether a stack is running, set dryRun to preview, and start it again with `up`.",
         inputSchema: downArgs.inputSchema({ projectPath: true }),
         annotations: { ...WRITES_LOCALLY, destructiveHint: true, idempotentHint: true },
-        run: viaCli(buildDownArgs),
+        run: viaCli(buildDownArgs, { timeoutMs: DOWN_TIMEOUT_MS }),
     },
     {
         name: "status",
@@ -201,7 +201,7 @@ export const TOOL_TABLE = [
             destructiveHint: true,
             idempotentHint: true,
         },
-        run: viaCli(buildConfigRegenerateArgs),
+        run: viaCli(buildConfigRegenerateArgs, { timeoutMs: CONFIG_REGENERATE_TIMEOUT_MS }),
     },
     {
         name: "resource_create",

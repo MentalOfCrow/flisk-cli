@@ -71,7 +71,13 @@ function walkServiceJsonFiles(
 }
 
 export function discoverServiceManifestPaths(projectRoot: string): string[] {
-  return findServiceJsonFiles(projectRoot);
+  const cached = manifestPathsCache.get(projectRoot);
+  if (cached) {
+    return [...cached];
+  }
+  const paths = findServiceJsonFiles(projectRoot);
+  manifestPathsCache.set(projectRoot, paths);
+  return [...paths];
 }
 
 function shouldSkipDirectory(name: string): boolean {
@@ -189,13 +195,15 @@ function parseResource(serviceJsonPath: string): DiscoveredResource {
   };
 }
 
+const manifestPathsCache = new Map<string, string[]>();
+
 const discoveryResultCache = new Map<
   string,
   { resources: DiscoveredResource[]; problems: DiscoveryProblem[] }
 >();
 
 /**
- * Invalidate cached `discoverResourcesWithProblems` results.
+ * Invalidate cached `discoverResourcesWithProblems` and `discoverServiceManifestPaths` results.
  *
  * Shares the lifetime and mutation contract of the discovery context cache:
  * `clearDiscoveryCache()` in discovery-context.ts calls this, so any command that
@@ -207,8 +215,10 @@ const discoveryResultCache = new Map<
 export function clearDiscoveryResultCache(projectRoot?: string): void {
   if (projectRoot !== undefined) {
     discoveryResultCache.delete(projectRoot);
+    manifestPathsCache.delete(projectRoot);
   } else {
     discoveryResultCache.clear();
+    manifestPathsCache.clear();
   }
 }
 
@@ -223,7 +233,7 @@ export function discoverResourcesWithProblems(projectRoot: string): {
     return { resources: [...cached.resources], problems: [...cached.problems] };
   }
 
-  const serviceJsonPaths = findServiceJsonFiles(projectRoot);
+  const serviceJsonPaths = discoverServiceManifestPaths(projectRoot);
   const resources: DiscoveredResource[] = [];
   const problems: DiscoveryProblem[] = [];
 

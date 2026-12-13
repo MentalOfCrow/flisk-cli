@@ -421,6 +421,11 @@ export const COMMAND_SPECS: readonly CommandSpec[] = [
             description: "Skip the icon-512.png check",
           },
           {
+            flags: "--timeout <seconds>",
+            description:
+              "Limit for each request; a request that reaches it is not retried and ends the check (default: 10)",
+          },
+          {
             flags: "--json",
             description: "Print the report as a JSON envelope",
             defaultValue: false,

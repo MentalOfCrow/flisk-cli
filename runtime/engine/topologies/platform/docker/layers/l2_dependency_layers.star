@@ -53,9 +53,15 @@ def normalize_res_path(res_path):
     """
     if not res_path:
         return res_path
-    if not res_path.startswith('/'):
-        return res_path
     project_root = os.environ.get('FLISK_PROJECT_ROOT', '.')
+    # Native Windows: drive-letter paths are absolute too, and `python3` is often only a Store alias there.
+    # FLISK_DISCOVERY_PORTABLE=1 forces this branch off Windows so tests can reach it (same override as native_windows.star).
+    is_native_windows = os.name == "nt" or os.getenv("FLISK_DISCOVERY_PORTABLE") == "1"
+    has_drive = is_native_windows and len(res_path) > 1 and res_path[1] == ":"
+    if not res_path.startswith('/') and not has_drive:
+        return res_path
+    if is_native_windows:
+        return os.path.relpath(res_path, project_root).replace("\\", "/")
     cmd = [
         "python3",
         "-c",

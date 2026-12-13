@@ -17,12 +17,14 @@ export type UpState = "starting" | "ready" | "failed" | "timeout";
 export interface UpDeps {
     /** Starts `flisk up` detached, with output going to a log file. */
     spawnUp: (args: string[], logFile: string, cwd?: string) => ChildProcess;
-    readLog: (logFile: string) => string;
+    /** The log from byte `fromByte` (default 0) to its end, or "" when it cannot be read. */
+    readLog: (logFile: string, fromByte?: number) => string;
     /** What the supervising `flisk up` has on record for the local processes of the project at this path (native runs only). */
     nativeSnapshot?: (projectDir: string, since: number) => NativeUpSnapshot | null;
     sleep: (ms: number) => Promise<void>;
     now: () => number;
-    logFile: () => string;
+    /** A new log path for a start in this project directory. */
+    logFile: (projectDir: string) => string;
 }
 export declare const defaultUpDeps: UpDeps;
 /** The `up` tool's arguments, bound to the `flisk up` spec. */

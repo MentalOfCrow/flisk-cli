@@ -2,11 +2,20 @@
 // SPDX-License-Identifier: MIT
 /// <reference types="vite/client" />
 
-import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 
 import { tmpdir } from "node:os";
 
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -61,7 +70,7 @@ describe("runFliskCli", () => {
 describe("defaultUpDeps", () => {
   it("reads missing logs as empty and names a temp log", async () => {
     expect(defaultUpDeps.readLog(join(tmpdir(), `flisk-missing-${Date.now()}.log`))).toBe("");
-    expect(defaultUpDeps.logFile()).toContain("flisk-mcp-up-");
+    expect(defaultUpDeps.logFile(fixture.projectDir)).toContain("flisk-mcp-up-");
     expect(defaultUpDeps.now()).toBeGreaterThan(0);
     await expect(defaultUpDeps.sleep(0)).resolves.toBeUndefined();
   });
@@ -80,6 +89,39 @@ describe("defaultUpDeps", () => {
       if (process.platform !== "win32") expect(statSync(log).mode & 0o777).toBe(0o600);
     } finally {
       rmSync(log, { force: true });
+    }
+  });
+});
+
+describe("defaultUpDeps log handling", () => {
+  it("reads only the bytes after the offset", () => {
+    const log = join(tmpdir(), `flisk-mcp-up-read-${randomUUID()}.log`);
+    try {
+      writeFileSync(log, "first line\nsecond é\n");
+      const first = Buffer.byteLength("first line\n");
+      expect(defaultUpDeps.readLog(log, 0)).toBe("first line\nsecond é\n");
+      expect(defaultUpDeps.readLog(log, first)).toBe("second é\n");
+      appendFileSync(log, "third\n");
+      expect(defaultUpDeps.readLog(log, Buffer.byteLength("first line\nsecond é\n"))).toBe(
+        "third\n",
+      );
+      expect(defaultUpDeps.readLog(log, 10_000)).toBe("");
+    } finally {
+      rmSync(log, { force: true });
+    }
+  });
+
+  it("keeps one log per project: a new start replaces the project's earlier log", () => {
+    const first = defaultUpDeps.logFile(fixture.projectDir);
+    writeFileSync(first, "old run\n");
+    try {
+      const second = defaultUpDeps.logFile(fixture.projectDir);
+      expect(existsSync(first)).toBe(false);
+      expect(dirname(second)).toBe(tmpdir());
+      const other = defaultUpDeps.logFile(join(fixture.projectDir, "..", "other-project"));
+      expect(basename(other).slice(0, 26)).not.toBe(basename(second).slice(0, 26));
+    } finally {
+      rmSync(first, { force: true });
     }
   });
 });
@@ -224,6 +266,62 @@ describe("startUp", () => {
       rmSync(logFile, { force: true });
     }
   });
+  it("removes the log after an error result, an early exit or a failed spawn", async () => {
+    const write = (log: string) => {
+      mkdirSync(dirname(log), { recursive: true });
+      writeFileSync(log, "output\n");
+    };
+    const refusal = fakeUp({
+      logs: ['{"schemaVersion":1,"data":{"ok":false},"errors":[{"code":"UNKNOWN_SERVICE"}]}'],
+    });
+    write(refusal.logFile);
+    expect((await startUp({}, refusal.deps)).isError).toBe(true);
+    expect(existsSync(refusal.logFile)).toBe(false);
+
+    const exited = fakeUp({ logs: ["", "Error: it broke"], exitAfter: { atRead: 2, code: 1 } });
+    write(exited.logFile);
+    expect(JSON.stringify((await startUp({}, exited.deps)).data)).toContain("it broke");
+    expect(existsSync(exited.logFile)).toBe(false);
+
+    const failed = fakeUp({ logs: [""] });
+    write(failed.logFile);
+    failed.deps.spawnUp = vi.fn(() => {
+      queueMicrotask(() => failed.child.emit("error", new Error("spawn ENOENT")));
+      return failed.child as never;
+    });
+    expect((await startUp({ waitSeconds: 0 }, failed.deps)).isError).toBe(true);
+    expect(existsSync(failed.logFile)).toBe(false);
+  });
+
+  it("keeps the log of a start that is still running when the window ends", async () => {
+    const running = fakeUp({ logs: ["building\n"] });
+    mkdirSync(dirname(running.logFile), { recursive: true });
+    writeFileSync(running.logFile, "building\n");
+    try {
+      const r = await startUp({ waitSeconds: 2 }, running.deps);
+      expect(r.data).toMatchObject({ data: { started: true, logFile: running.logFile } });
+      expect(existsSync(running.logFile)).toBe(true);
+    } finally {
+      rmSync(dirname(running.logFile), { recursive: true, force: true });
+    }
+  });
+
+  it("polls only the bytes appended since the last read", async () => {
+    const logs = ["step 1\n", "step 1\nstep 2\npartial", "step 1\nstep 2\npartial line\n"];
+    const { deps } = fakeUp({
+      logs: [...logs, `${logs[2]}{"schemaVersion":1,"data":{"ok":true},"errors":[]}\n`],
+    });
+    const read = deps.readLog;
+    const offsets: number[] = [];
+    deps.readLog = (logFile, fromByte) => {
+      offsets.push(fromByte ?? 0);
+      return read(logFile, fromByte);
+    };
+    expect((await startUp({}, deps)).isError).toBe(false);
+    // A line still being written is read again from its start; complete lines are never read twice.
+    expect(offsets).toEqual([0, 7, 14, 27]);
+  });
+
   it("starts from an explicitly supplied project directory", async () => {
     const { deps, logFile } = fakeUp({
       logs: ['{"schemaVersion":1,"data":{"ok":true},"errors":[]}'],

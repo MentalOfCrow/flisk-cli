@@ -103,8 +103,9 @@ export function fakeUp(options: { logs: string[]; exitAfter?: { atRead: number; 
   let clock = 0;
   const deps: UpDeps = {
     spawnUp: vi.fn(() => child as never),
-    readLog: () => {
-      const text = options.logs[Math.min(reads, options.logs.length - 1)] ?? "";
+    // Each entry is the whole log at that read; like the real reader, return only the part after the offset.
+    readLog: (_logFile: string, fromByte = 0) => {
+      const text = (options.logs[Math.min(reads, options.logs.length - 1)] ?? "").slice(fromByte);
       reads += 1;
       if (options.exitAfter && reads === options.exitAfter.atRead)
         child.emit("exit", options.exitAfter.code);

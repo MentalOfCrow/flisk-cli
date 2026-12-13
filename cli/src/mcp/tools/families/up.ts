@@ -1,9 +1,10 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 import { type ChildProcess, spawn } from "node:child_process";
-import { closeSync, openSync, readFileSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { closeSync, fstatSync, openSync, readdirSync, readSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import type { ServiceRuntimeState } from "../../../types/index.js";
 import { cliInvocation } from "../../../utils/cli-invocation.js";
 import { createMachineEnvelope } from "../../../utils/machine-output.js";
@@ -75,12 +76,28 @@ function withUpState(result: McpToolResult, state: UpState): McpToolResult {
 export interface UpDeps {
   /** Starts `flisk up` detached, with output going to a log file. */
   spawnUp: (args: string[], logFile: string, cwd?: string) => ChildProcess;
-  readLog: (logFile: string) => string;
+  /** The log from byte `fromByte` (default 0) to its end, or "" when it cannot be read. */
+  readLog: (logFile: string, fromByte?: number) => string;
   /** What the supervising `flisk up` has on record for the local processes of the project at this path (native runs only). */
   nativeSnapshot?: (projectDir: string, since: number) => NativeUpSnapshot | null;
   sleep: (ms: number) => Promise<void>;
   now: () => number;
-  logFile: () => string;
+  /** A new log path for a start in this project directory. */
+  logFile: (projectDir: string) => string;
+}
+
+/** One log per project: the name starts with a hash of the project directory. */
+function upLogPrefix(projectDir: string): string {
+  const hash = createHash("sha256").update(resolve(projectDir)).digest("hex").slice(0, 12);
+  return `flisk-mcp-up-${hash}-`;
+}
+
+function removeLog(logFile: string): void {
+  try {
+    rmSync(logFile, { force: true });
+  } catch {
+    // The result stays valid if the log cannot be removed (a file still open on Windows).
+  }
 }
 
 export const defaultUpDeps: UpDeps = {
@@ -96,17 +113,37 @@ export const defaultUpDeps: UpDeps = {
     closeSync(fd);
     return child;
   },
-  readLog(logFile) {
+  readLog(logFile, fromByte = 0) {
+    let fd: number | undefined;
     try {
-      return readFileSync(logFile, "utf-8");
+      fd = openSync(logFile, "r");
+      const size = fstatSync(fd).size;
+      if (size <= fromByte) return "";
+      const buffer = Buffer.alloc(size - fromByte);
+      const read = readSync(fd, buffer, 0, buffer.length, fromByte);
+      return buffer.subarray(0, read).toString("utf-8");
     } catch {
       return "";
+    } finally {
+      if (fd !== undefined) closeSync(fd);
     }
   },
   nativeSnapshot: readNativeUpSnapshot,
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   now: () => Date.now(),
-  logFile: () => join(tmpdir(), `flisk-mcp-up-${Date.now()}.log`),
+  logFile(projectDir) {
+    // A new start replaces the project's earlier log, so repeated starts do not pile up logs in the temp dir.
+    const dir = tmpdir();
+    const prefix = upLogPrefix(projectDir);
+    try {
+      for (const name of readdirSync(dir)) {
+        if (name.startsWith(prefix) && name.endsWith(".log")) removeLog(join(dir, name));
+      }
+    } catch {
+      // An unreadable temp dir only means an old log stays behind.
+    }
+    return join(dir, `${prefix}${Date.now()}.log`);
+  },
 };
 
 /** The `up` tool's arguments, bound to the `flisk up` spec. */
@@ -157,8 +194,9 @@ export async function startUp(
   deps: UpDeps = defaultUpDeps,
 ): Promise<McpToolResult> {
   const argv = buildUpArgs(args);
-  const logFile = deps.logFile();
-  const child = deps.spawnUp(argv, logFile, projectPath(args.projectPath));
+  const cwd = projectPath(args.projectPath);
+  const logFile = deps.logFile(cwd ?? process.cwd());
+  const child = deps.spawnUp(argv, logFile, cwd);
   let exited: number | null | undefined;
   child.once("exit", (code) => {
     exited = code;
@@ -178,32 +216,35 @@ export async function startUp(
       : defaultWait * 1000;
   const launchedAt = Date.now();
   const deadline = deps.now() + waitMs;
+  // Each poll reads only what was appended: `offset` is the byte after the last complete line, `log` holds those lines,
+  // and `envelope` is the last result line among them. A line still being written is read again on the next poll.
+  let offset = 0;
+  let log = "";
+  let envelope: string | undefined;
   for (;;) {
     if (spawnError) {
+      removeLog(logFile);
       return toToolResult({
         exitCode: 1,
         stdout: "",
         stderr: `Could not start flisk up: ${spawnError.message}`,
       });
     }
-    const log = deps.readLog(logFile);
-    const line = log
-      .split("\n")
-      .filter((l) => l.startsWith('{"schemaVersion"'))
-      .pop();
+    const chunk = deps.readLog(logFile, offset);
+    const complete = chunk.slice(0, chunk.lastIndexOf("\n") + 1);
+    const partial = chunk.slice(complete.length);
+    offset += Buffer.byteLength(complete);
+    log += complete;
+    for (const l of complete.split("\n")) if (l.startsWith('{"schemaVersion"')) envelope = l;
+    const line = partial.startsWith('{"schemaVersion"') ? partial : envelope;
     if (line) {
       const result = toToolResult({
         exitCode: exited ?? null,
         stdout: line,
         stderr: "",
       });
-      if (!result.isError) {
-        try {
-          rmSync(logFile, { force: true });
-        } catch {
-          // The startup result remains valid if log cleanup is unavailable.
-        }
-      }
+      // The result carries what the log said, so the log is no longer needed, whether the start worked or not.
+      removeLog(logFile);
       // A local-process run prints its result only once every service passed its readiness check, so a success is `ready`.
       // The Tilt path prints it at launch: say nothing about readiness there (poll `status`).
       const reported = (
@@ -232,12 +273,13 @@ export async function startUp(
       };
     }
     if (exited !== undefined) {
+      removeLog(logFile);
       return withUpState(
         toToolResult({
           exitCode: exited,
           stdout: "",
           // Masked before it is cut, so the cut cannot shorten a secret out of recognition.
-          stderr: redactProjectText(log, projectPath(args.projectPath)).slice(-2000),
+          stderr: redactProjectText(log + partial, projectPath(args.projectPath)).slice(-2000),
         }),
         "failed",
       );

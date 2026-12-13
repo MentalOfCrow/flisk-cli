@@ -153,8 +153,26 @@ export function listActiveContainerNames(docker = defaultDocker) {
     }
 }
 /**
+ * The names Docker reported removing in the stdout of a failed batch `docker rm`/`volume rm`/`network rm`/`image rm`.
+ * Docker keeps going past a refused object, so the batch's stdout lists the ones it did remove.
+ */
+function removedInBatch(kind, err, names) {
+    const stdout = String(err.stdout ?? "");
+    const wanted = new Set(names);
+    const removed = new Set();
+    for (const line of lines(stdout)) {
+        // `docker image rm` prints `Untagged: <ref>` for each reference it removed.
+        const name = kind === "images" ? line.replace(/^Untagged:\s*/, "") : line;
+        if (wanted.has(name))
+            removed.add(name);
+    }
+    return removed;
+}
+/**
  * Removes what {@link listProjectArtifacts} found: containers first (they hold the volumes and networks), then
- * volumes, networks and images. Images are untagged without `--force`, so an image another container runs stays.
+ * volumes, networks and images. Each kind goes in one `docker` call. When Docker refuses any object in that call, the
+ * rest of the kind is retried one object at a time, so each refusal is still reported in `kept` with its own reason.
+ * Images are untagged without `--force`, so an image another container runs stays.
  * Pass `forceContainers: false` to omit `-f` on `docker rm` so Docker refuses to kill a newly started container.
  */
 export function removeProjectArtifacts(artifacts, docker = defaultDocker, options = {}) {
@@ -162,23 +180,32 @@ export function removeProjectArtifacts(artifacts, docker = defaultDocker, option
         removed: { containers: [], volumes: [], networks: [], images: [] },
         kept: [],
     };
-    const containerRm = options.forceContainers === false
-        ? (name) => ["rm", name]
-        : (name) => ["rm", "-f", name];
+    const containerRm = options.forceContainers === false ? ["rm"] : ["rm", "-f"];
     const steps = [
         ["containers", containerRm],
-        ["volumes", (name) => ["volume", "rm", name]],
-        ["networks", (name) => ["network", "rm", name]],
-        ["images", (name) => ["image", "rm", name]],
+        ["volumes", ["volume", "rm"]],
+        ["networks", ["network", "rm"]],
+        ["images", ["image", "rm"]],
     ];
-    for (const [kind, args] of steps) {
-        for (const name of artifacts[kind]) {
-            try {
-                docker(args(name));
-                result.removed[kind].push(name);
-            }
-            catch (err) {
-                result.kept.push({ kind, name, reason: firstLine(err) });
+    for (const [kind, prefix] of steps) {
+        const names = artifacts[kind];
+        if (names.length === 0)
+            continue;
+        try {
+            docker([...prefix, ...names]);
+            result.removed[kind].push(...names);
+        }
+        catch (err) {
+            const done = removedInBatch(kind, err, names);
+            result.removed[kind].push(...names.filter((name) => done.has(name)));
+            for (const name of names.filter((item) => !done.has(item))) {
+                try {
+                    docker([...prefix, name]);
+                    result.removed[kind].push(name);
+                }
+                catch (retryErr) {
+                    result.kept.push({ kind, name, reason: firstLine(retryErr) });
+                }
             }
         }
     }

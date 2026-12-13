@@ -7,7 +7,7 @@ export declare class InvalidServiceJsonError extends FliskError {
     constructor(reason: string, suggestions?: string[]);
 }
 /**
- * Invalidate cached `discoverResourcesWithProblems` results.
+ * Invalidate cached `discoverResourcesWithProblems` and `discoverServiceManifestPaths` results.
  *
  * Shares the lifetime and mutation contract of the discovery context cache:
  * `clearDiscoveryCache()` in discovery-context.ts calls this, so any command that

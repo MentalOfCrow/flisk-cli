@@ -3,6 +3,8 @@
 import { asArray, asObject, buildPromptArguments, buildSampleArguments, iconUrlFor, isPng, PROTOCOL_VERSION, } from "./protocol.js";
 import { McpProbe } from "./transport.js";
 const MAX_DETAIL = 400;
+/** Per-request limit when `timeoutMs` is not given. A server that hangs fails the check after this long (#888). */
+export const DEFAULT_MCP_CHECK_TIMEOUT_MS = 10_000;
 const SECRET_QUERY_NAME = /token|secret|pass(?:word|wd)?|api[_-]?key|^key$|auth|credential|signature|^sig$|session/i;
 function reportRedaction(url) {
     const display = new URL(url);
@@ -41,7 +43,7 @@ function statusText(response) {
 export async function runMcpCheck(url, options = {}) {
     const probe = new McpProbe(url, {
         userAgent: options.userAgent ?? "flisk-mcp-check (+https://flisk.sh)",
-        timeoutMs: options.timeoutMs ?? 30_000,
+        timeoutMs: options.timeoutMs ?? DEFAULT_MCP_CHECK_TIMEOUT_MS,
         retryDelayMs: options.retryDelayMs ?? 1_000,
     });
     return runChecks(probe, url, options);

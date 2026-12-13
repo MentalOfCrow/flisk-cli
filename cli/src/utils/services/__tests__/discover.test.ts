@@ -42,6 +42,19 @@ describe("discoverServiceManifestPaths", () => {
       join(root, "services", "web", "service.json"),
     ]);
   });
+
+  it("shares the per-root discovery cache and refreshes after clearDiscoveryResultCache", () => {
+    const root = createTempProject({ resources: { api: manifest() } });
+
+    const first = discoverServiceManifestPaths(root);
+    mkdirSync(join(root, "services", "late"));
+    writeFileSync(join(root, "services", "late", "service.json"), manifest());
+
+    expect(discoverServiceManifestPaths(root)).toEqual(first);
+
+    clearDiscoveryResultCache(root);
+    expect(discoverServiceManifestPaths(root)).toHaveLength(first.length + 1);
+  });
 });
 
 describe("discoverResourcesWithProblems", () => {

@@ -49,6 +49,7 @@ import {
   createHostCommandCache,
   fetchSharedDockerPs,
   hasSharedDockerPsOutput,
+  SHARED_DOCKER_PS,
 } from "../host-command-cache.js";
 import { getHostPortPlan, readSharedDockerPs, toNamePortsLines } from "../host-port-config.js";
 
@@ -168,7 +169,7 @@ describe("shared docker ps", () => {
 
     await fetchSharedDockerPs(commandCache);
 
-    expect(execFileCalls).toEqual(["docker ps --format {{.Names}}\\t{{.Image}}\\t{{.Ports}}"]);
+    expect(execFileCalls).toEqual([`docker ${SHARED_DOCKER_PS.args.join(" ")}`]);
     expect(hasSharedDockerPsOutput(commandCache)).toBe(true);
     // The cache is already populated: reading it launches no second probe.
     expect(readSharedDockerPs(commandCache)).toBe(execFileOutput);

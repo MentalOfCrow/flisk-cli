@@ -3,9 +3,8 @@ import { type HostCommandCache } from "./host-command-cache.js";
 import { type TiltPortOwner } from "./tilt-port-owner.js";
 /** Run the `docker ps` that the ingress check shares, once per cache. */
 export declare function readSharedDockerPs(cache: HostCommandCache | undefined): string;
-/** Convert `name<TAB>image<TAB>ports` lines to the `name|ports` lines isDockerPortOwnedByProject reads. */
+/** Convert `name<TAB>image<TAB>ports` lines to the `name|ports` lines, retaining the working directory when present. */
 export declare function toNamePortsLines(tabbed: string): string;
-export declare function isDockerPortOwnedByProject(dockerPs: string, projectPrefix: string, port: number): boolean;
 export declare function readSavedHostPortPlan(projectRoot: string): HostPortPlan | null;
 /** Reads the saved Tilt UI port selected during the last successful or ongoing `flisk up`. */
 export declare function readSavedTiltPort(projectRoot: string): number | null;

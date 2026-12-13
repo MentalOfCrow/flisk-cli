@@ -197,7 +197,7 @@ export function checkIngressPorts(exec = execSync, projectName = getProjectName(
     const projectPrefix = toComposeProjectPrefix(projectName);
     let dockerPs = "";
     try {
-        dockerPs = runHostCommand(exec, "docker", ["ps", "--format", "{{.Names}}\\t{{.Image}}\\t{{.Ports}}"], "docker ps --format '{{.Names}}\\t{{.Image}}\\t{{.Ports}}'", {
+        dockerPs = runHostCommand(exec, "docker", [...SHARED_DOCKER_PS.args], SHARED_DOCKER_PS.shellCommand, {
             stdio: "pipe",
             encoding: "utf-8",
             timeout: EXEC_TIMEOUT_MS,
@@ -443,7 +443,7 @@ export async function checkHostPorts(exec = execSync, projectName = getProjectNa
     }
     let dockerPs = "";
     try {
-        dockerPs = runHostCommand(exec, "docker", ["ps", "--format", "{{.Names}}\\t{{.Image}}\\t{{.Ports}}"], "docker ps --format '{{.Names}}\\t{{.Image}}\\t{{.Ports}}'", {
+        dockerPs = runHostCommand(exec, "docker", [...SHARED_DOCKER_PS.args], SHARED_DOCKER_PS.shellCommand, {
             stdio: "pipe",
             encoding: "utf-8",
             timeout: EXEC_TIMEOUT_MS,
